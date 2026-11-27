@@ -17,13 +17,68 @@
 #import <CoreFoundation/CFURL.h>
 #import <objc/runtime.h>
 
+#include <dlfcn.h>
+#include <dispatch/dispatch.h>
+
 NSString *const NSURLFileScheme = @"file";
 
 // Private classes
 @interface NSURLFileTypeMappings : NSObject
 @end
 
+// Private: the mapping between MIME types and filename extensions that WebCore's MIME
+// type registry uses (Source/WebCore/PAL/pal/spi/cocoa/NSURLFileTypeMappingsSPI.h).
+// The answers come from the type declarations UTType knows. UniformTypeIdentifiers is
+// above Foundation, so it is looked up when first asked for, not linked.
 @implementation NSURLFileTypeMappings
+
+static Class fileTypeMappingsUTType(void) {
+    static Class utType;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        if (NSClassFromString(@"UTType") == Nil)
+            dlopen("/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers", RTLD_LAZY);
+        utType = NSClassFromString(@"UTType");
+    });
+    return utType;
+}
+
++ (NSURLFileTypeMappings *)sharedMappings
+{
+    static NSURLFileTypeMappings *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [[NSURLFileTypeMappings alloc] init];
+    });
+    return shared;
+}
+
+- (NSString *)MIMETypeForExtension:(NSString *)extension
+{
+    if ([extension length] == 0)
+        return nil;
+    id type = [fileTypeMappingsUTType() performSelector:@selector(typeWithFilenameExtension:) withObject:extension];
+    return [type performSelector:@selector(preferredMIMEType)];
+}
+
+- (NSString *)preferredExtensionForMIMEType:(NSString *)mimeType
+{
+    if ([mimeType length] == 0)
+        return nil;
+    id type = [fileTypeMappingsUTType() performSelector:@selector(typeWithMIMEType:) withObject:mimeType];
+    return [type performSelector:@selector(preferredFilenameExtension)];
+}
+
+- (NSArray *)extensionsForMIMEType:(NSString *)mimeType
+{
+    if ([mimeType length] == 0)
+        return nil;
+    id type = [fileTypeMappingsUTType() performSelector:@selector(typeWithMIMEType:) withObject:mimeType];
+    NSDictionary *tags = [type performSelector:@selector(tags)];
+    NSArray *extensions = [tags objectForKey:@"public.filename-extension"];
+    return [extensions count] > 0 ? extensions : nil;
+}
+
 @end
 
 @interface NSURLFileTypeMappingsInternal : NSObject

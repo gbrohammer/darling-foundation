@@ -219,6 +219,7 @@ set(foundation_sources
 	# src/NSURLHandle.m # deprecated since 10.4, from GNUstep
 	src/NSStreamConstants.m
 	src/NSURL.m
+	src/NSWebKitSPI.m
 	src/NSUUID.m
 	src/NSValue.m
 	src/NSValueTransformer.m
